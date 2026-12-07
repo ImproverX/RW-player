@@ -9,9 +9,9 @@
 Для сборки потребуется "Arduino UNO" (или аналог), "LCD Keypad Shield" и "Data Logger Shield", на котором нужно подпаять немного обычных сопротивлений и конденсаторов для входа и выхода. Никаких специфических плат или специнструментов не потребуется, все компоненты легко найти.
 
 Для компиляции дополнительно к стандартным требуются библиотеки:
-- RTClib (от Adafruit, библиотека TinyWireM не обязательна)
-- SdFat (от Bill Greiman)
-- TimerOne (от Paul Stoffregen)
+- [RTClib (от Adafruit)](https://github.com/adafruit/RTClib) (библиотека TinyWireM не обязательна)
+- [SdFat (от Bill Greiman)](https://github.com/greiman/SdFat)
+- [TimerOne (от Paul Stoffregen)](https://github.com/PaulStoffregen/TimerOne)
 
 ## Схема подключений:
 ![Circuit](/RW-player_circiut.png)<br>
