@@ -1,4 +1,4 @@
-#define vers "version 12.0"
+#define vers "version 12.1"
 /*
   Вариант на "Data Logger Shield" и "LCD Keypad Shield"
   (на первом есть RTC -- используем для показа времени)
@@ -76,10 +76,11 @@ RTC_DS1307 RTC;
 LiquidCrystal lcd(8, 9, 4, 5, 6, 7);
 
 SdFat32 sd;
+//File32 dir;
 File32 dataFile;
 
 char sfileName[13];            // короткое имя текущего файла/директории
-uint16_t dirIndex = 0;         // текущая позиция в директории
+uint16_t dirIndex = -1;        // текущая позиция в директории
 boolean isDir = false;         // признак того, что текущая позиция -- это директория
 boolean isRoot = true;         // признак того, что мы в корне
 uint16_t pathIndex[16];        // таблица индексов пути
@@ -105,7 +106,7 @@ boolean DT_good = true; // Признак наличия часов
 volatile unsigned int Tpp = 255; // Начальная длительность задержки сигнала в микросекундах (один полупериод)
 volatile byte Tb = 9; // Дополнительная задержка сигнала на начало байта в микросекундах
 unsigned int Kvkt = 54; // Коэффициент скорости ROM Вектора
-unsigned int Tbyte = 264; // Значение для расчёта задержки перед каждым байтом
+unsigned int Tbyte = 264; // Значение для расчёта задержки перед каждым байтом (мкс)
 unsigned int TppSTD = 365;  //376; // Стандартная длительность задержки сигнала для файлов BAS/MON/ASM...
 
 #define p 3         // номер пина, на который будет вывод сигнала
@@ -151,23 +152,22 @@ void setup() {
   printtextF(F(vers), 1);               // и версии
 
   //  Wire.begin();                         // уже включено в <RTClib.h>
-  RTC.begin();                          // запуск часов
-  if (! RTC.isrunning()) {
-    //printtextF(F("RTC is NOT run!"), 1);    // часы стоят
-    RTC.adjust(DateTime(__DATE__, __TIME__)); // устанавливаем дату/время на момент копмиляции программы
-    delay(2000);                        // ждем 2 с
-    DateTime now = RTC.now();           // проверяем работу часов
-    DT_good = !(now.month() > 12);      // если часы не работают, выставляем признак
+  if (RTC.begin()) {                        // запуск часов
+    if (! RTC.isrunning()) {
+      RTC.adjust(DateTime(__DATE__, __TIME__)); // устанавливаем дату/время на момент копмиляции программы
+    }
+    //RTC.adjust(DateTime(__DATE__, __TIME__)); //-- это если понадобится принудительно обновить время
   }
-  //RTC.adjust(DateTime(__DATE__, __TIME__)); //-- это если понадобится принудительно обновить время
+  else {
+    DT_good = false;      // если часы не работают, выставляем признак
+  }
 
   while (!sd.begin(SD_CONFIG)) {        // SD-карта готова?
     printtextF(F("SD-card failed!"), 1);
     delay(3000);       // ждем 3 с
   }
-  //printtextF(F("SD-card is OK."), 1);
 
-  sd.chdir();            // устанавливаем корневую директорию SD
+  sd.chdir();          // устанавливаем корневую директорию SD
 
   DIDR1 = (1 << AIN1D) | (1 << AIN0D); // Выключить цифровые входы контактов Digital 6 и 7
 
@@ -206,7 +206,7 @@ void loop() {
           case M_play_in:  // воспроизведение
             //case M_dplay_in: // воспроизведение (DOS)
             printplay();   // вывод надписи "Play file..."
-            if (dirIndex != 0) {
+            if (dirIndex != -1) {
               printFileName();
             }
             else {
@@ -294,14 +294,14 @@ void loop() {
               if (pathIndex[Num] != dirIndex) {
                 pathIndex[Num] = dirIndex;
                 for (byte i = Num + 1; i <= 15; i++) {
-                  pathIndex[i] = 0;
+                  pathIndex[i] = -1;
                 }
               }
               Num++;
             }
             dirIndex = pathIndex[Num];
             NextFile();
-            PrevFile();
+            //PrevFile();
           }
           else {         // если не директория -- пробуем воспроизвести файл
             if (Nbt != 0xFFFF) { // проверяем размер файла
@@ -378,7 +378,7 @@ void loop() {
               }
             }
             else {
-              if (dirIndex == 0) {
+              if (dirIndex == -1) {
                 RCrom = 13; // просто ошибка
               }
               else {
@@ -654,7 +654,7 @@ void printplay() {
 }
 
 void printFileName() {
-  if (dirIndex != 0) {
+  if (dirIndex != -1) {
     if (!dataFile.isOpen()) {
       dataFile.open(sfileName, O_READ);
     }
@@ -697,7 +697,7 @@ void NextFile() { // переход к следующему файлу
   dir.openCwd();
   isRoot = dir.isRoot();
 
-  if (dirIndex != 0) {
+  if (dirIndex != -1) {
     dataFile.open(&dir, dirIndex, O_RDONLY);  // читаем данные текущего файла
     dataFile.close();
   }
@@ -735,31 +735,27 @@ void PrevFile() { // переход к предыдущему файлу
   dir.openCwd();
   isRoot = dir.isRoot();
 
-  uint16_t maxIndex = 0;
-  uint16_t prevIndex = 0;
-  uint16_t curIndex = 0;
+  uint16_t prevIndex = -1;
+  uint16_t curIndex = -1;
 
-  if (dirIndex != 0) {
+  if (dirIndex != -1) {
 
     dir.rewindDirectory();                       // переход к первому файлу в директории
     while (dataFile.openNext(&dir, O_RDONLY)) {  // ищем максимальный и предыдущий индексы
       if (!dataFile.isHidden()) {
         curIndex = dataFile.dirIndex();
-        if (curIndex > maxIndex) {
-          maxIndex = curIndex;
-        }
-        if ((curIndex < dirIndex) & (curIndex > prevIndex)) {
+        if (curIndex < dirIndex) {
           prevIndex = curIndex;
         }
       }
       dataFile.close();
     }
 
-    if (prevIndex == 0) {
-      prevIndex = maxIndex;
+    if (prevIndex == -1) {        // если dirIndex было =0
+      prevIndex = curIndex;       // = maxIndex
     }
 
-    if (prevIndex != 0) {
+    if (prevIndex != -1) {
       dataFile.open(&dir, prevIndex, O_RDONLY);  // читаем данные текущего файла
       dir.close();
       dirIndex = prevIndex;
@@ -774,7 +770,7 @@ void PrevFile() { // переход к предыдущему файлу
 void cdUp() { // переход на директорию выше
   File32 dir;
   sd.chdir();                         // выходим в корень
-  dirIndex = 0;
+  dirIndex = -1;
 
   if (Num > 0) {
     Num--;
@@ -789,15 +785,20 @@ void cdUp() { // переход на директорию выше
     }
   }
 
-  if (dirIndex != 0) {
-    PrevFile();
+  if (dirIndex != -1) {
+    dir.openCwd();                           // открываем запись директории
+    dataFile.open(&dir, dirIndex, O_RDONLY);
+    isRoot = dir.isRoot();
+    dir.close();
+    printFileName();
+    return;
   }
   NextFile();
 }
 
 void NoFiles() {  // вывод надписи "нет файлов"
   isDir = false;
-  dirIndex = 0;
+  dirIndex = -1;
   lcd.setCursor(0, 1);
   clrstr(lcd.print(F("- no files -"))); // с очисткой строки после текста
   Nbt = 0xFFFF;                         // слишком большой для загрузки
@@ -844,7 +845,8 @@ byte PlayVKT() // функция вывода файла VKT
   if (dataFile.open(sfileName, O_READ)) {          // открываем файл. Открылся?
     dataFile.seekSet(Nbt - 3);                     // на позицию -3 байт от конца файла
     if (dataFile.read() != 0xFF) return 11;        // метка не найдена
-    Tpp = dataFile.read() * 256 + dataFile.read(); // считываем Tpp
+    Tpp = dataFile.read();
+    Tpp = Tpp * 256 + dataFile.read();             // считываем Tpp
     if ((Tpp < 160) | (Tpp > 511)) return 12;      // не правильная метка
     dataFile.seekSet(0);                           // на начало файла
     Nbt = Nbt - 4; // уменьшаем размер данных на метку (4) и предварительно считанные данные (251)
@@ -867,8 +869,10 @@ byte PlayVKT() // функция вывода файла VKT
 
     byte RCV = PlayFile(false); // выводим данные из файла без подсчёта контрольной суммы
     if (RCV == 0) WaitBuffer(); // ожидаем окончания вывода
+    dataFile.close();
     return RCV;                 // выходим с кодом
   }
+  dataFile.close();
   return 3; // ошибка / нет файла
 }
 
